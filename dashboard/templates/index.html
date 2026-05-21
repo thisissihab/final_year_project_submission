@@ -1,0 +1,1077 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Mine Gas Hazard — Simulation Dashboard</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+<style>
+  /* ── Reset & base ─────────────────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #0d1117;
+    --surface:   #161b22;
+    --border:    #30363d;
+    --text:      #e6edf3;
+    --muted:     #8b949e;
+    --green:     #3fb950;
+    --yellow:    #d29922;
+    --red:       #f85149;
+    --blue:      #58a6ff;
+    --accent:    #238636;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+  }
+
+  /* ── Header ───────────────────────────────────────────────────────────── */
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  header h1 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+    color: var(--text);
+  }
+
+  header h1 span {
+    color: var(--green);
+    margin-right: 8px;
+  }
+
+  .status-bar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    transition: all 0.3s;
+  }
+
+  .badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+
+  .badge.on   { border-color: var(--green);  color: var(--green); }
+  .badge.on   .dot { background: var(--green);  box-shadow: 0 0 6px var(--green); }
+  .badge.warn { border-color: #e3b341;       color: #e3b341; }
+  .badge.warn .dot { background: #e3b341;       box-shadow: 0 0 6px #e3b341; }
+  .badge.off  { border-color: var(--border); color: var(--muted); }
+
+  /* ── Layout ───────────────────────────────────────────────────────────── */
+  .main {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    grid-template-rows: auto minmax(320px, 400px) 1fr;
+    gap: 16px;
+    padding: 16px;
+    height: calc(100vh - 57px);
+  }
+
+  /* ── Panel base ───────────────────────────────────────────────────────── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+  }
+
+  .panel-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* ── Control panel (left column, spans all rows) ─────────────────────── */
+  .controls {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    overflow-y: auto;
+  }
+
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .control-group label {
+    font-size: 12px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  .control-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  select, input[type="number"] {
+    background: var(--bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 13px;
+    width: 100%;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  select:focus, input:focus { border-color: var(--blue); }
+
+  /* ── Buttons ──────────────────────────────────────────────────────────── */
+  btn, .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.15s, filter 0.15s;
+    width: 100%;
+    user-select: none;
+  }
+
+  .btn:hover:not(:disabled) { filter: brightness(1.15); }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  .btn-start {
+    background: var(--accent);
+    border-color: #2ea043;
+    color: #fff;
+  }
+
+  .btn-stop {
+    background: transparent;
+    border-color: var(--red);
+    color: var(--red);
+  }
+
+  .btn-stop:hover:not(:disabled) { background: rgba(248,81,73,0.1); }
+
+  /* ── Zone cards grid (top-right) ──────────────────────────────────────── */
+  .zones-area {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .zone-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+  }
+
+  .zone-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    transition: border-color 0.4s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .zone-card.active    { border-color: var(--green); }
+  .zone-card.warning   { border-color: var(--yellow); }
+  .zone-card.danger    { border-color: var(--red); }
+  .zone-card.inactive  { border-color: var(--border); }
+
+  .zone-id {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .zone-status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--border);
+    margin-right: 6px;
+    transition: background 0.4s, box-shadow 0.4s;
+  }
+
+  .zone-card.active   .zone-status-dot { background: var(--green);  box-shadow: 0 0 8px var(--green); }
+  .zone-card.warning  .zone-status-dot { background: var(--yellow); box-shadow: 0 0 8px var(--yellow); }
+  .zone-card.danger   .zone-status-dot { background: var(--red);    box-shadow: 0 0 8px var(--red); }
+
+  .zone-value {
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin: 6px 0 4px;
+    color: var(--text);
+  }
+
+  .zone-value.warning { color: var(--yellow); }
+  .zone-value.danger  { color: var(--red); }
+
+  .zone-label {
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  /* CH4 bar */
+  .ch4-bar-track {
+    background: var(--border);
+    border-radius: 4px;
+    height: 5px;
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+
+  .ch4-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    width: 0%;
+    background: var(--green);
+    transition: width 0.5s ease, background 0.4s;
+  }
+
+  .zone-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* ── Pi prediction chart (mid-right) ─────────────────────────────────── */
+  .chart-area {
+    grid-column: 2;
+    grid-row: 2;
+    position: relative;
+  }
+
+  .chart-area canvas {
+    width: 100% !important;
+    height: calc(100% - 42px) !important;
+  }
+
+  /* ── Pi prediction badge on zone card ────────────────────────────────── */
+  .pi-pred-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+  }
+
+  .pi-pred-lbl { color: var(--blue); font-weight: 700; flex-shrink: 0; }
+
+  .pi-pred-val {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    color: var(--text);
+    min-width: 52px;
+  }
+
+  .pi-pred-hz {
+    padding: 1px 6px;
+    border-radius: 10px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .pi-pred-hz.normal  { background: rgba(63,185,80,0.15);  color: var(--green); }
+  .pi-pred-hz.warning { background: rgba(210,153,34,0.15); color: var(--yellow); }
+  .pi-pred-hz.danger  { background: rgba(248,81,73,0.15);  color: var(--red); }
+
+  .pi-lat {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 10px;
+  }
+
+  /* ── Log console (bottom-right) ───────────────────────────────────────── */
+  .log-area {
+    grid-column: 2;
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .log-tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: -1px;
+    z-index: 1;
+  }
+
+  .log-tab {
+    padding: 6px 14px;
+    border-radius: 6px 6px 0 0;
+    border: 1px solid var(--border);
+    border-bottom: none;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    background: var(--bg);
+    color: var(--muted);
+    transition: color 0.2s;
+  }
+
+  .log-tab.active {
+    background: var(--surface);
+    color: var(--text);
+  }
+
+  .log-panel {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 0 8px 8px 8px;
+    padding: 12px;
+    overflow-y: auto;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    min-height: 0;
+    display: none;
+  }
+
+  .log-panel.visible { display: block; }
+
+  .log-line { white-space: pre-wrap; word-break: break-all; }
+  .log-line.broker { color: #58a6ff; }
+  .log-line.sim    { color: #3fb950; }
+  .log-line.warn   { color: var(--yellow); }
+  .log-line.err    { color: var(--red); }
+  .log-line.sys    { color: var(--muted); font-style: italic; }
+
+  .log-clear-btn {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 11px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    margin-left: auto;
+    transition: color 0.2s;
+  }
+  .log-clear-btn:hover { color: var(--text); }
+
+  .log-tab-row {
+    display: flex;
+    align-items: flex-end;
+  }
+
+  /* ── Divider label ────────────────────────────────────────────────────── */
+  .section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 6px 0 14px;
+  }
+
+  /* ── Scrollbar ────────────────────────────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<!-- ── Header ─────────────────────────────────────────────────────────────── -->
+<header>
+  <h1><span>⬡</span> Mine Gas Hazard — Simulation Control</h1>
+  <div class="status-bar">
+    <div class="badge off" id="badge-broker">
+      <span class="dot"></span> MQTT Broker
+    </div>
+    <div class="badge off" id="badge-sim">
+      <span class="dot"></span> Simulator
+    </div>
+    <div class="badge off" id="badge-pi">
+      <span class="dot"></span> Pi Inference
+    </div>
+  </div>
+</header>
+
+<!-- ── Main layout ────────────────────────────────────────────────────────── -->
+<div class="main">
+
+  <!-- Left: controls -->
+  <div class="controls panel">
+    <div class="panel-title">Control Panel</div>
+
+    <!-- MQTT Broker -->
+    <div>
+      <div class="section-label">MQTT Broker</div>
+      <hr class="divider" />
+      <div class="control-group">
+        <div class="control-row">
+          <button class="btn btn-start" id="btn-start-broker" onclick="startBroker()">
+            ▶ Start Broker
+          </button>
+        </div>
+        <div class="control-row">
+          <button class="btn btn-stop" id="btn-stop-broker" onclick="stopBroker()" disabled>
+            ■ Stop Broker
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Simulator -->
+    <div>
+      <div class="section-label">Sensor Simulator</div>
+      <hr class="divider" />
+      <div class="control-group">
+        <label>Topology</label>
+        <select id="topology-select">
+          <option value="star">Star</option>
+          <option value="mesh">Mesh</option>
+          <option value="ring">Ring</option>
+        </select>
+      </div>
+      <div class="control-group" style="margin-top:8px;">
+        <label>Interval (seconds)</label>
+        <input type="number" id="interval-input" value="5" min="1" max="60" />
+      </div>
+      <div class="control-group" style="margin-top:10px;">
+        <div class="control-row">
+          <button class="btn btn-start" id="btn-start-sim" onclick="startSim()">
+            ▶ Start Simulation
+          </button>
+        </div>
+        <div class="control-row">
+          <button class="btn" id="btn-pause-sim" onclick="pauseSim()" disabled
+            style="background:var(--surface2);border:1px solid var(--border);color:var(--text);">
+            ⏸ Pause
+          </button>
+        </div>
+        <div class="control-row">
+          <button class="btn btn-stop" id="btn-stop-sim" onclick="stopSim()" disabled>
+            ■ Stop Simulation
+          </button>
+        </div>
+        <div class="control-row">
+          <button class="btn" id="btn-reset" onclick="resetDashboard()"
+            style="background:var(--surface2);border:1px solid var(--border);color:#f0883e;width:100%;">
+            ↺ Reset
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Info -->
+    <div style="margin-top:auto;">
+      <hr class="divider" />
+      <div style="font-size:11px; color:var(--muted); line-height:1.8;">
+        <div><strong style="color:var(--text)">Sensor</strong>  MM256 Methane</div>
+        <div><strong style="color:var(--text)">Features</strong>  mean · max · std</div>
+        <div><strong style="color:var(--text)">Samples</strong>  361 × 24-step window</div>
+        <div><strong style="color:var(--text)">Zones</strong>  A · B · C · D</div>
+        <hr class="divider" style="margin-top:10px;" />
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:6px;">
+          <span style="color:var(--green)">● normal</span>
+          <span style="color:var(--yellow)">● warning</span>
+          <span style="color:var(--red)">● danger</span>
+        </div>
+        <div style="margin-top:4px; font-size:10px; color:var(--muted);">
+          Thresholds: &lt;0.65 / 0.65–0.85 / &gt;0.85 (scaled)
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-right: zone cards -->
+  <div class="zones-area panel">
+    <div class="panel-title">Active Nodes</div>
+    <div class="zone-grid">
+      <div class="zone-card inactive" id="card-zone_A">
+        <div class="zone-id"><span class="zone-status-dot"></span>Zone A</div>
+        <div class="zone-value" id="val-zone_A">—</div>
+        <div class="zone-label">CH4 scaled (mean)</div>
+        <div class="ch4-bar-track"><div class="ch4-bar-fill" id="bar-zone_A"></div></div>
+        <div class="zone-meta">
+          <span id="sample-zone_A">sample —</span>
+          <span id="time-zone_A">—</span>
+        </div>
+        <div class="pi-pred-row">
+          <span class="pi-pred-lbl">Pi →</span>
+          <span class="pi-pred-val" id="pi-val-zone_A">—</span>
+          <span class="pi-pred-hz" id="pi-hz-zone_A"></span>
+          <span class="pi-lat"    id="pi-lat-zone_A"></span>
+        </div>
+      </div>
+      <div class="zone-card inactive" id="card-zone_B">
+        <div class="zone-id"><span class="zone-status-dot"></span>Zone B</div>
+        <div class="zone-value" id="val-zone_B">—</div>
+        <div class="zone-label">CH4 scaled (mean)</div>
+        <div class="ch4-bar-track"><div class="ch4-bar-fill" id="bar-zone_B"></div></div>
+        <div class="zone-meta">
+          <span id="sample-zone_B">sample —</span>
+          <span id="time-zone_B">—</span>
+        </div>
+        <div class="pi-pred-row">
+          <span class="pi-pred-lbl">Pi →</span>
+          <span class="pi-pred-val" id="pi-val-zone_B">—</span>
+          <span class="pi-pred-hz" id="pi-hz-zone_B"></span>
+          <span class="pi-lat"    id="pi-lat-zone_B"></span>
+        </div>
+      </div>
+      <div class="zone-card inactive" id="card-zone_C">
+        <div class="zone-id"><span class="zone-status-dot"></span>Zone C</div>
+        <div class="zone-value" id="val-zone_C">—</div>
+        <div class="zone-label">CH4 scaled (mean)</div>
+        <div class="ch4-bar-track"><div class="ch4-bar-fill" id="bar-zone_C"></div></div>
+        <div class="zone-meta">
+          <span id="sample-zone_C">sample —</span>
+          <span id="time-zone_C">—</span>
+        </div>
+        <div class="pi-pred-row">
+          <span class="pi-pred-lbl">Pi →</span>
+          <span class="pi-pred-val" id="pi-val-zone_C">—</span>
+          <span class="pi-pred-hz" id="pi-hz-zone_C"></span>
+          <span class="pi-lat"    id="pi-lat-zone_C"></span>
+        </div>
+      </div>
+      <div class="zone-card inactive" id="card-zone_D">
+        <div class="zone-id"><span class="zone-status-dot"></span>Zone D</div>
+        <div class="zone-value" id="val-zone_D">—</div>
+        <div class="zone-label">CH4 scaled (mean)</div>
+        <div class="ch4-bar-track"><div class="ch4-bar-fill" id="bar-zone_D"></div></div>
+        <div class="zone-meta">
+          <span id="sample-zone_D">sample —</span>
+          <span id="time-zone_D">—</span>
+        </div>
+        <div class="pi-pred-row">
+          <span class="pi-pred-lbl">Pi →</span>
+          <span class="pi-pred-val" id="pi-val-zone_D">—</span>
+          <span class="pi-pred-hz" id="pi-hz-zone_D"></span>
+          <span class="pi-lat"    id="pi-lat-zone_D"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mid-right: Pi prediction chart -->
+  <div class="chart-area panel">
+    <div class="panel-title" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <span>Zone A — CH4 Concentration (% vol)</span>
+      <div style="display:flex;align-items:center;gap:12px;">
+        <label style="display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;user-select:none;">
+          <input type="checkbox" id="chk-1hour" onchange="toggleHorizon('1hour',this.checked)">
+          <span style="color:#f0883e;">1hour forecast</span>
+        </label>
+        <label style="display:flex;align-items:center;gap:4px;font-size:11px;cursor:pointer;user-select:none;">
+          <input type="checkbox" id="chk-2hour" onchange="toggleHorizon('2hour',this.checked)">
+          <span style="color:#ff7b72;">2hour forecast</span>
+        </label>
+        <button onclick="predChart.resetZoom()" style="font-size:11px;padding:2px 8px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);border-radius:4px;cursor:pointer;">Reset zoom</button>
+      </div>
+    </div>
+    <canvas id="pred-chart"></canvas>
+  </div>
+
+  <!-- Bottom-right: log console -->
+  <div class="log-area">
+    <div class="log-tab-row">
+      <div class="log-tabs">
+        <div class="log-tab active" id="tab-all"    onclick="switchTab('all')">All</div>
+        <div class="log-tab"        id="tab-broker" onclick="switchTab('broker')">Broker</div>
+        <div class="log-tab"        id="tab-sim"    onclick="switchTab('sim')">Simulator</div>
+      </div>
+      <button class="log-clear-btn" onclick="clearLogs()">Clear</button>
+    </div>
+    <div class="log-panel visible" id="log-all"></div>
+    <div class="log-panel"         id="log-broker"></div>
+    <div class="log-panel"         id="log-sim"></div>
+  </div>
+
+</div>
+
+<script>
+const socket = io();
+
+// ── State ──────────────────────────────────────────────────────────────────
+let brokerRunning = false;
+let simRunning    = false;
+let simPaused     = false;
+let currentTab    = 'all';
+let piActive      = false;
+let piTimeout     = null;
+
+// ── Zone A chart ───────────────────────────────────────────────────────────
+const DANGER_THRESHOLD = 0.85;  // CH4 % vol
+const MAX_CHART_POINTS = 500;
+
+// Dataset index map — keeps _redrawChart readable
+const DS = { ACTUAL: 0, PRED_30MIN: 1, COMBINED: 2, PRED_1HOUR: 3, PRED_2HOUR: 4 };
+
+// Running state for Zone A
+const zA_actual       = [];    // {x, y} — actual CH4 values
+const zA_preds        = { '30min': [], '1hour': [], '2hour': [] };
+let   zA_lastPred30min = null;
+let   zA_seenFirst     = false;
+
+// Offset (in samples) each horizon is plotted ahead of the last window point
+const HORIZON_OFFSET = { '30min': 1, '1hour': 2, '2hour': 4 };
+
+const predChart = new Chart(document.getElementById('pred-chart'), {
+  type: 'line',
+  data: {
+    datasets: [
+      {
+        label: 'Actual CH4',
+        data: [],
+        borderColor: '#58a6ff',
+        backgroundColor: 'rgba(88,166,255,0.06)',
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        fill: false,
+        order: 4,
+      },
+      {
+        label: '30min Prediction',
+        data: [],
+        borderColor: '#3fb950',
+        backgroundColor: 'rgba(63,185,80,0.06)',
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        fill: false,
+        order: 3,
+      },
+      {
+        label: 'Combined (30min)',
+        data: [],
+        borderColor: '#bc8cff',
+        backgroundColor: 'rgba(188,140,255,0.06)',
+        borderWidth: 2,
+        borderDash: [5, 3],
+        tension: 0.3,
+        pointRadius: 2,
+        pointHoverRadius: 4,
+        fill: false,
+        order: 2,
+      },
+      {
+        label: '1hour Prediction',
+        data: [],
+        borderColor: '#f0883e',
+        backgroundColor: 'rgba(240,136,62,0.06)',
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        fill: false,
+        hidden: true,
+        order: 3,
+      },
+      {
+        label: '2hour Prediction',
+        data: [],
+        borderColor: '#ff7b72',
+        backgroundColor: 'rgba(255,123,114,0.06)',
+        borderWidth: 2,
+        tension: 0.3,
+        pointRadius: 5,
+        pointHoverRadius: 7,
+        fill: false,
+        hidden: true,
+        order: 3,
+      },
+    ],
+  },
+  options: {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'index', intersect: false },
+    scales: {
+      x: {
+        type: 'linear',
+        title: { display: true, text: 'Sample', color: '#8b949e', font: { size: 11 } },
+        grid: { color: '#21262d' },
+        ticks: { color: '#8b949e', font: { size: 11 } },
+      },
+      y: {
+        title: { display: true, text: 'CH4 (% vol)', color: '#8b949e', font: { size: 11 } },
+        grid: { color: '#21262d' },
+        ticks: { color: '#8b949e', font: { size: 11 } },
+        min: 0,
+      },
+    },
+    plugins: {
+      legend: {
+        labels: { color: '#e6edf3', boxWidth: 12, font: { size: 11 } },
+      },
+      zoom: {
+        zoom: {
+          wheel: { enabled: true },
+          pinch: { enabled: true },
+          mode: 'xy',
+        },
+        pan: {
+          enabled: true,
+          mode: 'xy',
+        },
+      },
+      annotation: {
+        annotations: {
+          dangerLine: {
+            type: 'line',
+            yMin: DANGER_THRESHOLD,
+            yMax: DANGER_THRESHOLD,
+            borderColor: 'rgba(248,81,73,0.85)',
+            borderWidth: 2,
+            borderDash: [8, 4],
+            label: {
+              display: true,
+              content: `DANGER  ${DANGER_THRESHOLD}% vol`,
+              position: 'end',
+              color: '#f85149',
+              backgroundColor: 'rgba(13,17,23,0.8)',
+              font: { size: 11, weight: 'bold' },
+              padding: { x: 6, y: 3 },
+            },
+          },
+        },
+      },
+    },
+  },
+});
+
+function _redrawChart() {
+  const combined = zA_lastPred30min
+    ? [...zA_actual, zA_lastPred30min]
+    : [...zA_actual];
+  predChart.data.datasets[DS.ACTUAL    ].data = zA_actual.slice(-MAX_CHART_POINTS);
+  predChart.data.datasets[DS.PRED_30MIN].data = zA_preds['30min'].slice(-MAX_CHART_POINTS);
+  predChart.data.datasets[DS.COMBINED  ].data = combined.slice(-MAX_CHART_POINTS);
+  predChart.data.datasets[DS.PRED_1HOUR].data = zA_preds['1hour'].slice(-MAX_CHART_POINTS);
+  predChart.data.datasets[DS.PRED_2HOUR].data = zA_preds['2hour'].slice(-MAX_CHART_POINTS);
+  predChart.update('none');
+}
+
+function addActualWindow(sample_idx, window_ch4_real) {
+  if (!window_ch4_real || window_ch4_real.length === 0) return;
+  if (!zA_seenFirst) {
+    const base = sample_idx > 0 ? 23 + sample_idx - (window_ch4_real.length - 1) : 0;
+    window_ch4_real.forEach((val, i) => zA_actual.push({ x: base + i, y: val }));
+    zA_seenFirst = true;
+  } else {
+    zA_actual.push({
+      x: 23 + sample_idx,
+      y: window_ch4_real[window_ch4_real.length - 1],
+    });
+  }
+  _redrawChart();
+}
+
+function addPrediction(horizon, sample_idx, ch4_real) {
+  if (!(horizon in zA_preds)) return;
+  const offset = HORIZON_OFFSET[horizon] ?? 1;
+  const pt = { x: 23 + sample_idx + offset, y: ch4_real };
+  zA_preds[horizon].push(pt);
+  if (horizon === '30min') zA_lastPred30min = pt;
+  _redrawChart();
+}
+
+function toggleHorizon(horizon, visible) {
+  const dsIdx = horizon === '1hour' ? DS.PRED_1HOUR : DS.PRED_2HOUR;
+  predChart.setDatasetVisibility(dsIdx, visible);
+  predChart.update('none');
+}
+
+// ── Reset ──────────────────────────────────────────────────────────────────
+socket.on('reset_ack', () => {
+  // Clear chart data arrays
+  zA_actual.length = 0;
+  zA_preds['1h'].length = 0;
+  zA_preds['2h'].length = 0;
+  zA_preds['4h'].length = 0;
+  zA_lastPred1h = null;
+  zA_seenFirst  = false;
+  _redrawChart();
+
+  // Clear per-zone Pi prediction displays
+  for (const z of ['zone_A', 'zone_B', 'zone_C', 'zone_D']) {
+    const valEl = document.getElementById('pi-val-' + z);
+    const hzEl  = document.getElementById('pi-hz-'  + z);
+    const latEl = document.getElementById('pi-lat-' + z);
+    if (valEl) valEl.textContent = '—';
+    if (hzEl)  { hzEl.textContent = ''; hzEl.className = 'pi-pred-hz'; }
+    if (latEl) latEl.textContent = '';
+  }
+});
+
+// ── Pi badge helper ────────────────────────────────────────────────────────
+function setPiActive() {
+  if (!piActive) {
+    piActive = true;
+    document.getElementById('badge-pi').className = 'badge on';
+  }
+  clearTimeout(piTimeout);
+  piTimeout = setTimeout(() => {
+    piActive = false;
+    document.getElementById('badge-pi').className = 'badge off';
+  }, 30000);
+}
+
+// ── Socket events ──────────────────────────────────────────────────────────
+socket.on('connect', () => {
+  fetch('/api/status')
+    .then(r => r.json())
+    .then(data => {
+      setBrokerState(data.mosquitto);
+      setSimState(data.simulator, data.sim_paused);
+      for (const [zone, info] of Object.entries(data.zones)) {
+        if (info.active && info.ch4_scaled !== null) {
+          updateZoneCard(zone, info.sample_idx, info.ch4_scaled, info.last_seen);
+        }
+      }
+    });
+  // Replay buffered predictions into the chart on reconnect
+  fetch('/api/predictions')
+    .then(r => r.json())
+    .then(data => {
+      for (const [zone, horizons] of Object.entries(data)) {
+        for (const [horizon, records] of Object.entries(horizons)) {
+          for (const rec of records) {
+            if (horizon === '30min') {
+              updateZonePrediction(zone, rec.ch4_real, rec.hazard, rec.latency_ms);
+            }
+            if (zone === 'zone_A') {
+              if (horizon === '30min') addActualWindow(rec.sample_idx, rec.window_ch4_real);
+              addPrediction(horizon, rec.sample_idx, rec.ch4_real);
+            }
+          }
+        }
+      }
+    });
+  appendLog('all', 'sys', '— connected to dashboard —');
+});
+
+socket.on('disconnect', () => {
+  appendLog('all', 'sys', '— disconnected —');
+});
+
+socket.on('status_update', data => {
+  setBrokerState(data.mosquitto);
+  setSimState(data.simulator, data.sim_paused);
+});
+
+socket.on('log', ({ tag, line }) => {
+  const cls = line.toLowerCase().includes('error') || line.toLowerCase().includes('failed') ? 'err'
+            : line.toLowerCase().includes('warn')   ? 'warn'
+            : tag;
+  appendLog('all',  cls, `[${tag}] ${line}`);
+  appendLog(tag,    cls, line);
+});
+
+socket.on('zone_update', ({ zone_id, sample_idx, ch4_scaled, window_ch4_real, last_seen }) => {
+  updateZoneCard(zone_id, sample_idx, ch4_scaled, last_seen);
+  if (zone_id === 'zone_A') addActualWindow(sample_idx, window_ch4_real);
+});
+
+socket.on('prediction_update', ({ zone_id, horizon = '30min', sample_idx, ch4_real, hazard, latency_ms }) => {
+  setPiActive();
+  if (horizon === '30min') updateZonePrediction(zone_id, ch4_real, hazard, latency_ms);
+  if (zone_id === 'zone_A') addPrediction(horizon, sample_idx, ch4_real);
+});
+
+socket.on('zone_inactive', ({ zone_id }) => {
+  const card = document.getElementById('card-' + zone_id);
+  if (card) {
+    card.className = 'zone-card inactive';
+    document.getElementById('bar-' + zone_id).style.width = '0%';
+  }
+});
+
+// ── Control actions ────────────────────────────────────────────────────────
+function startBroker() { socket.emit('start_mosquitto'); }
+function stopBroker()  { socket.emit('stop_mosquitto');  }
+
+function startSim() {
+  socket.emit('start_simulator', {
+    topology: document.getElementById('topology-select').value,
+    interval: document.getElementById('interval-input').value,
+  });
+}
+
+function pauseSim() {
+  if (simPaused) {
+    socket.emit('resume_simulator');
+  } else {
+    socket.emit('pause_simulator');
+  }
+}
+
+function stopSim() { socket.emit('stop_simulator'); }
+
+function resetDashboard() { socket.emit('reset'); }
+
+// ── UI state ───────────────────────────────────────────────────────────────
+function setBrokerState(running) {
+  brokerRunning = running;
+  const badge = document.getElementById('badge-broker');
+  badge.className = 'badge ' + (running ? 'on' : 'off');
+  document.getElementById('btn-start-broker').disabled = running;
+  document.getElementById('btn-stop-broker').disabled  = !running;
+  // Broker must be on before sim can start
+  document.getElementById('btn-start-sim').disabled = !running || simRunning;
+}
+
+function setSimState(running, paused) {
+  simRunning = running;
+  simPaused  = !!paused;
+  const badge    = document.getElementById('badge-sim');
+  const pauseBtn = document.getElementById('btn-pause-sim');
+  badge.className = 'badge ' + (running ? (paused ? 'warn' : 'on') : 'off');
+  document.getElementById('btn-start-sim').disabled   = running || !brokerRunning;
+  document.getElementById('btn-stop-sim').disabled    = !running;
+  pauseBtn.disabled    = !running;
+  pauseBtn.textContent = paused ? '▶ Resume' : '⏸ Pause';
+  document.getElementById('topology-select').disabled = running;
+  document.getElementById('interval-input').disabled  = running;
+}
+
+// ── Zone card update ───────────────────────────────────────────────────────
+function updateZoneCard(zone_id, sample_idx, ch4_scaled, last_seen) {
+  const card    = document.getElementById('card-'   + zone_id);
+  const valEl   = document.getElementById('val-'    + zone_id);
+  const barEl   = document.getElementById('bar-'    + zone_id);
+  const sampleEl = document.getElementById('sample-' + zone_id);
+  const timeEl  = document.getElementById('time-'   + zone_id);
+  if (!card) return;
+
+  const v = parseFloat(ch4_scaled);
+
+  let level = 'active';
+  if (v > 0.85)      level = 'danger';
+  else if (v > 0.65) level = 'warning';
+
+  card.className = 'zone-card ' + level;
+
+  valEl.textContent = isNaN(v) ? '—' : v.toFixed(4);
+  valEl.className   = 'zone-value' + (level === 'danger' ? ' danger' : level === 'warning' ? ' warning' : '');
+
+  // Bar: map scaled range roughly -2 to 2 → 0% to 100%, clamp
+  const pct = Math.min(100, Math.max(0, ((v + 2) / 4) * 100));
+  barEl.style.width      = pct + '%';
+  barEl.style.background = level === 'danger' ? 'var(--red)'
+                         : level === 'warning' ? 'var(--yellow)'
+                         : 'var(--green)';
+
+  sampleEl.textContent = sample_idx !== null ? `sample ${String(sample_idx).padStart(3, '0')}` : 'sample —';
+  if (last_seen) {
+    const t = new Date(last_seen);
+    timeEl.textContent = t.toLocaleTimeString();
+  }
+}
+
+// ── Zone Pi prediction update ──────────────────────────────────────────────
+function updateZonePrediction(zone_id, ch4_real, hazard, latency_ms) {
+  const valEl = document.getElementById('pi-val-' + zone_id);
+  const hzEl  = document.getElementById('pi-hz-'  + zone_id);
+  const latEl = document.getElementById('pi-lat-' + zone_id);
+  if (!valEl) return;
+
+  const v = parseFloat(ch4_real);
+  valEl.textContent = isNaN(v) ? '—' : v.toFixed(4) + ' % vol';
+
+  const hz = (hazard || 'normal').toLowerCase();
+  hzEl.textContent  = hazard || '';
+  hzEl.className    = 'pi-pred-hz ' + hz;
+
+  if (latency_ms != null) latEl.textContent = latency_ms.toFixed(1) + 'ms';
+}
+
+// ── Log console ────────────────────────────────────────────────────────────
+function appendLog(panelId, cls, text) {
+  const el = document.getElementById('log-' + panelId);
+  if (!el) return;
+  const line = document.createElement('div');
+  line.className = 'log-line ' + (cls || '');
+  line.textContent = text;
+  el.appendChild(line);
+  // Keep at most 500 lines per panel
+  while (el.children.length > 500) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  ['all', 'broker', 'sim'].forEach(t => {
+    document.getElementById('tab-' + t).className  = 'log-tab' + (t === tab ? ' active' : '');
+    document.getElementById('log-' + t).className  = 'log-panel' + (t === tab ? ' visible' : '');
+  });
+}
+
+function clearLogs() {
+  ['all', 'broker', 'sim'].forEach(t => {
+    document.getElementById('log-' + t).innerHTML = '';
+  });
+}
+</script>
+</body>
+</html>

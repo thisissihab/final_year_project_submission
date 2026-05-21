@@ -1,0 +1,394 @@
+[
+  {
+    "id": "tab_mine_sim",
+    "type": "tab",
+    "label": "Mine Sensor Network Simulator",
+    "disabled": false,
+    "info": "Edge-AI Gas Hazard Prediction – Sensor Network\nTopology: star / mesh / ring\nData source: X_test.npy replayed via MQTT"
+  },
+
+  {
+    "id": "comment_arch",
+    "type": "comment",
+    "z": "tab_mine_sim",
+    "name": "=== LAYER 1: SENSOR FIELD (MQTT IN) ===",
+    "info": "Each node subscribes to one mine zone. Receives 24-timestep windows every minute.",
+    "x": 180, "y": 40, "wires": []
+  },
+
+  {
+    "id": "mqtt_zone_a",
+    "type": "mqtt in",
+    "z": "tab_mine_sim",
+    "name": "Zone A sensor",
+    "topic": "mine/zone_A/sensors",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt_broker_local",
+    "x": 160, "y": 100, "wires": [["parse_window", "debug_zone_a"]]
+  },
+  {
+    "id": "mqtt_zone_b",
+    "type": "mqtt in",
+    "z": "tab_mine_sim",
+    "name": "Zone B sensor",
+    "topic": "mine/zone_B/sensors",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt_broker_local",
+    "x": 160, "y": 160, "wires": [["parse_window", "debug_zone_b"]]
+  },
+  {
+    "id": "mqtt_zone_c",
+    "type": "mqtt in",
+    "z": "tab_mine_sim",
+    "name": "Zone C sensor",
+    "topic": "mine/zone_C/sensors",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt_broker_local",
+    "x": 160, "y": 220, "wires": [["parse_window", "debug_zone_c"]]
+  },
+  {
+    "id": "mqtt_zone_d",
+    "type": "mqtt in",
+    "z": "tab_mine_sim",
+    "name": "Zone D sensor",
+    "topic": "mine/zone_D/sensors",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt_broker_local",
+    "x": 160, "y": 280, "wires": [["parse_window", "debug_zone_d"]]
+  },
+
+  {
+    "id": "debug_zone_a",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Debug A",
+    "active": false,
+    "tosidebar": true,
+    "complete": "payload.sample_idx",
+    "x": 380, "y": 100, "wires": []
+  },
+  {
+    "id": "debug_zone_b",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Debug B",
+    "active": false,
+    "tosidebar": true,
+    "complete": "payload.sample_idx",
+    "x": 380, "y": 160, "wires": []
+  },
+  {
+    "id": "debug_zone_c",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Debug C",
+    "active": false,
+    "tosidebar": true,
+    "complete": "payload.sample_idx",
+    "x": 380, "y": 220, "wires": []
+  },
+  {
+    "id": "debug_zone_d",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Debug D",
+    "active": false,
+    "tosidebar": true,
+    "complete": "payload.sample_idx",
+    "x": 380, "y": 280, "wires": []
+  },
+
+  {
+    "id": "comment_layer2",
+    "type": "comment",
+    "z": "tab_mine_sim",
+    "name": "=== LAYER 2: GATEWAY / TOPOLOGY ROUTER ===",
+    "info": "parse_window extracts the last timestep CH4 reading and forwards to the Pi via MQTT.",
+    "x": 200, "y": 340, "wires": []
+  },
+
+  {
+    "id": "parse_window",
+    "type": "function",
+    "z": "tab_mine_sim",
+    "name": "Parse window + extract CH4",
+    "func": "// payload: {zone_id, sample_idx, timestamp, data: [[f0,f1,f2]x24], features, relay_path}\nvar p = msg.payload;\n\n// Extract the 24-step window\nvar window = p.data;\nvar n = window.length;\n\n// Last-timestep readings (scaled values)\nvar ch4_scaled = window[n-1][0];\nvar co_scaled  = window[n-1][1];\nvar temp_scaled = window[n-1][2];\n\n// Simple in-Node-RED threshold (scaled domain)\n// y_scaler: mean=0.4063, scale=0.1737\n// real_val = scaled * scale + mean\nvar ch4_real = ch4_scaled * 0.17368 + 0.40626;\nvar status = \"normal\";\nif (ch4_real > 0.85) { status = \"DANGER\"; }\nelse if (ch4_real > 0.65) { status = \"WARNING\"; }\n\nmsg.payload = {\n    zone_id:     p.zone_id,\n    sample_idx:  p.sample_idx,\n    timestamp:   p.timestamp,\n    relay_path:  p.relay_path || [p.zone_id],\n    ch4_scaled:  parseFloat(ch4_scaled.toFixed(6)),\n    co_scaled:   parseFloat(co_scaled.toFixed(6)),\n    temp_scaled: parseFloat(temp_scaled.toFixed(6)),\n    ch4_real_approx: parseFloat(ch4_real.toFixed(5)),\n    window_raw:  window,\n    status:      status\n};\n\n// Set topic for the next stage (forwarding to Pi)\nmsg.topic = \"mine/gateway/\" + p.zone_id;\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 580, "y": 190, "wires": [["topology_router", "dashboard_gauge"]]
+  },
+
+  {
+    "id": "topology_router",
+    "type": "function",
+    "z": "tab_mine_sim",
+    "name": "Topology router (star/mesh/ring)",
+    "func": "// Read topology from flow context (set by inject node below)\nvar topology = flow.get('topology') || 'star';\nvar zone = msg.payload.zone_id;\nvar zones = ['zone_A','zone_B','zone_C','zone_D'];\nvar idx = zones.indexOf(zone);\nvar n = zones.length;\n\nvar targets = [];\n\nif (topology === 'star') {\n    // Direct to Pi gateway\n    targets = ['pi_gateway'];\n} else if (topology === 'mesh') {\n    // Forward to neighbours + Pi\n    var prev = zones[(idx - 1 + n) % n];\n    var next = zones[(idx + 1) % n];\n    targets = ['pi_gateway', 'relay_' + prev, 'relay_' + next];\n} else if (topology === 'ring') {\n    // Forward to next zone in ring, then eventually reaches Pi\n    var nextZ = zones[(idx + 1) % n];\n    targets = ['relay_' + nextZ];\n}\n\nmsg.payload.topology = topology;\nmsg.payload.routed_to = targets;\n\n// All topologies ultimately deliver to Pi gateway topic\nmsg.topic = 'mine/pi_gateway/infer';\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 840, "y": 190, "wires": [["forward_to_pi", "log_routing"]]
+  },
+
+  {
+    "id": "log_routing",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Routing log",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 1060, "y": 140, "wires": []
+  },
+
+  {
+    "id": "comment_layer3",
+    "type": "comment",
+    "z": "tab_mine_sim",
+    "name": "=== LAYER 3: FORWARD TO RASPBERRY PI ===",
+    "info": "Publishes the processed window to the Pi's inference topic.",
+    "x": 200, "y": 390, "wires": []
+  },
+
+  {
+    "id": "forward_to_pi",
+    "type": "mqtt out",
+    "z": "tab_mine_sim",
+    "name": "→ Raspberry Pi (inference)",
+    "topic": "mine/pi_gateway/infer",
+    "qos": "1",
+    "retain": false,
+    "broker": "mqtt_broker_local",
+    "x": 1100, "y": 190, "wires": []
+  },
+
+  {
+    "id": "comment_results",
+    "type": "comment",
+    "z": "tab_mine_sim",
+    "name": "=== LAYER 4: PREDICTION RESULTS (from Pi) ===",
+    "info": "Pi publishes its LSTM prediction back. Node-RED reads it and drives the dashboard.",
+    "x": 200, "y": 440, "wires": []
+  },
+
+  {
+    "id": "mqtt_predictions",
+    "type": "mqtt in",
+    "z": "tab_mine_sim",
+    "name": "Pi predictions",
+    "topic": "mine/pi_gateway/prediction",
+    "qos": "1",
+    "datatype": "json",
+    "broker": "mqtt_broker_local",
+    "x": 160, "y": 500, "wires": [["prediction_alert", "dashboard_chart", "dashboard_text"]]
+  },
+
+  {
+    "id": "prediction_alert",
+    "type": "function",
+    "z": "tab_mine_sim",
+    "name": "Alert logic",
+    "func": "var p = msg.payload;\nvar pred = p.predicted_ch4_real || 0;\nvar status = 'normal';\nif (pred > 0.85) {\n    status = 'DANGER';\n    node.warn('⚠ DANGER: CH4=' + pred.toFixed(4) + ' ppm at ' + p.timestamp);\n} else if (pred > 0.65) {\n    status = 'WARNING';\n    node.warn('! WARNING: CH4=' + pred.toFixed(4) + ' ppm');\n}\nmsg.payload = {...p, alert_status: status};\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 400, "y": 500, "wires": [["debug_predictions"]]
+  },
+  {
+    "id": "debug_predictions",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Prediction output",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 620, "y": 500, "wires": []
+  },
+  {
+    "id": "dashboard_gauge",
+    "type": "ui_gauge",
+    "z": "tab_mine_sim",
+    "name": "CH4 gauge",
+    "group": "dash_group_main",
+    "order": 1,
+    "width": 6,
+    "height": 4,
+    "gtype": "gage",
+    "title": "CH4 Level (last timestep, real units)",
+    "label": "ppm",
+    "format": "{{value | number:4}}",
+    "min": "0",
+    "max": "1.2",
+    "colors": ["#00b500","#e6e600","#ca3838"],
+    "seg1": "0.65",
+    "seg2": "0.85",
+    "x": 840, "y": 260, "wires": []
+  },
+  {
+    "id": "dashboard_chart",
+    "type": "ui_chart",
+    "z": "tab_mine_sim",
+    "name": "CH4 prediction chart",
+    "group": "dash_group_main",
+    "order": 2,
+    "width": 12,
+    "height": 6,
+    "label": "CH4 Prediction over time",
+    "chartType": "line",
+    "legend": "false",
+    "xformat": "HH:mm:ss",
+    "interpolate": "linear",
+    "nodata": "Waiting for Pi predictions...",
+    "dot": false,
+    "ymin": "0",
+    "ymax": "1.5",
+    "removeOlder": 1,
+    "removeOlderPoints": "100",
+    "removeOlderUnit": "3600",
+    "cutout": 0,
+    "useOneColor": false,
+    "colors": ["#1f77b4","#aec7e8"],
+    "x": 400, "y": 560, "wires": []
+  },
+  {
+    "id": "dashboard_text",
+    "type": "ui_text",
+    "z": "tab_mine_sim",
+    "name": "Alert status text",
+    "group": "dash_group_alerts",
+    "order": 1,
+    "width": 6,
+    "height": 1,
+    "label": "Alert Status",
+    "format": "{{msg.payload.alert_status || 'normal'}}",
+    "layout": "row-left",
+    "x": 400, "y": 620, "wires": []
+  },
+
+  {
+    "id": "comment_topology_ctrl",
+    "type": "comment",
+    "z": "tab_mine_sim",
+    "name": "=== TOPOLOGY CONTROL (inject topology choice) ===",
+    "info": "Click one of the inject buttons to switch topology at runtime.",
+    "x": 200, "y": 680, "wires": []
+  },
+
+  {
+    "id": "inject_star",
+    "type": "inject",
+    "z": "tab_mine_sim",
+    "name": "Set topology: STAR",
+    "props": [{"p":"payload"},{"p":"topic","vt":"str"}],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 0.1,
+    "topic": "topology/set",
+    "payload": "star",
+    "payloadType": "str",
+    "x": 200, "y": 740, "wires": [["set_topology_context"]]
+  },
+  {
+    "id": "inject_mesh",
+    "type": "inject",
+    "z": "tab_mine_sim",
+    "name": "Set topology: MESH",
+    "props": [{"p":"payload"},{"p":"topic","vt":"str"}],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "topic": "topology/set",
+    "payload": "mesh",
+    "payloadType": "str",
+    "x": 200, "y": 800, "wires": [["set_topology_context"]]
+  },
+  {
+    "id": "inject_ring",
+    "type": "inject",
+    "z": "tab_mine_sim",
+    "name": "Set topology: RING",
+    "props": [{"p":"payload"},{"p":"topic","vt":"str"}],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "topic": "topology/set",
+    "payload": "ring",
+    "payloadType": "str",
+    "x": 200, "y": 860, "wires": [["set_topology_context"]]
+  },
+  {
+    "id": "set_topology_context",
+    "type": "function",
+    "z": "tab_mine_sim",
+    "name": "Store topology in flow context",
+    "func": "flow.set('topology', msg.payload);\nnode.status({fill:'blue', shape:'dot', text: 'topology = ' + msg.payload});\nmsg.payload = {event: 'topology_changed', topology: msg.payload, timestamp: new Date().toISOString()};\nclient.publish('mine/meta/topology_change', JSON.stringify(msg.payload));\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "x": 500, "y": 800, "wires": [["debug_topology"]]
+  },
+  {
+    "id": "debug_topology",
+    "type": "debug",
+    "z": "tab_mine_sim",
+    "name": "Topology events",
+    "active": true,
+    "tosidebar": true,
+    "complete": "payload",
+    "x": 720, "y": 800, "wires": []
+  },
+
+  {
+    "id": "mqtt_broker_local",
+    "type": "mqtt-broker",
+    "name": "Localhost Mosquitto",
+    "broker": "localhost",
+    "port": "1883",
+    "clientid": "nodered_mine_gateway",
+    "usetls": false,
+    "compatmode": false,
+    "keepalive": "60",
+    "cleansession": true,
+    "birthTopic": "mine/nodered/status",
+    "birthPayload": "{\"status\":\"online\"}",
+    "closeTopic": "mine/nodered/status",
+    "closePayload": "{\"status\":\"offline\"}",
+    "willTopic": "mine/nodered/status",
+    "willPayload": "{\"status\":\"lost\"}",
+    "x": 0, "y": 0, "wires": []
+  },
+
+  {
+    "id": "dash_group_main",
+    "type": "ui_group",
+    "z": "",
+    "name": "Mine Gas Monitor",
+    "tab": "dash_tab_main",
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "dash_group_alerts",
+    "type": "ui_group",
+    "z": "",
+    "name": "Alerts",
+    "tab": "dash_tab_main",
+    "disp": true,
+    "width": "12",
+    "collapse": false
+  },
+  {
+    "id": "dash_tab_main",
+    "type": "ui_tab",
+    "z": "",
+    "name": "Gas Hazard Dashboard",
+    "icon": "dashboard",
+    "disabled": false,
+    "hidden": false
+  }
+]

@@ -1,0 +1,19 @@
+# Shared dependencies — installed by setup_pi.sh or setup_jetson.sh
+# Do NOT pip install this file directly — use the device-specific setup script.
+#
+#   Raspberry Pi : bash venv/setup_pi.sh
+#   Jetson Nano  : bash venv/setup_jetson.sh
+
+paho-mqtt==1.6.1
+numpy
+joblib
+scikit-learn
+onnxruntime
+psutil
+
+# PyTorch:
+#   Pi     → pip install torch --index-url https://download.pytorch.org/whl/cpu
+#   Jetson → NVIDIA JetPack wheel (see setup_jetson.sh)
+
+# TensorRT (Jetson only):
+#   Pre-installed system-wide with JetPack — NOT installed via pip.
