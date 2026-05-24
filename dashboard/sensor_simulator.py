@@ -124,7 +124,7 @@ def publish_window(client: mqtt.Client,
     if result.rc != mqtt.MQTT_ERR_SUCCESS:
         log.warning("Publish to %s failed (rc=%d)", topic, result.rc)
     else:
-        ch4_last = window[-1, 0]   # last timestep, feature 0
+        ch4_last = window[-1, 1]   # last timestep, col 1 = MM256_mlag1 (target sensor)
         level    = ("DANGER ⚠" if ch4_last > CH4_DANGER_PPM
                     else "WARNING !" if ch4_last > CH4_WARNING_PPM
                     else "normal")

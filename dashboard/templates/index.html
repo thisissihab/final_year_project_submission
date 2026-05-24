@@ -846,11 +846,11 @@ function toggleHorizon(horizon, visible) {
 socket.on('reset_ack', () => {
   // Clear chart data arrays
   zA_actual.length = 0;
-  zA_preds['1h'].length = 0;
-  zA_preds['2h'].length = 0;
-  zA_preds['4h'].length = 0;
-  zA_lastPred1h = null;
-  zA_seenFirst  = false;
+  zA_preds['30min'].length = 0;
+  zA_preds['1hour'].length = 0;
+  zA_preds['2hour'].length = 0;
+  zA_lastPred30min = null;
+  zA_seenFirst     = false;
   _redrawChart();
 
   // Clear per-zone Pi prediction displays

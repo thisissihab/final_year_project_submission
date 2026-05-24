@@ -129,13 +129,13 @@ def _start_monitor():
             try:
                 payload    = json.loads(msg.payload.decode())
                 sample_idx = payload.get("sample_idx", 0)
-                data       = payload.get("data")          # list[list[float]], 24×3
-                ch4_scaled = round(data[-1][0], 4) if data else None
+                data       = payload.get("data")          # list[list[float]], 24×4
+                ch4_scaled = round(data[-1][1], 4) if data else None   # col 1 = MM256_mlag1
 
-                # Inverse-transform MM256_mean column → real CH4 % vol for chart
+                # Inverse-transform MM256_mlag1 (col 1) → real CH4 % vol for chart
                 window_ch4_real = None
                 if _y_scaler is not None and data:
-                    mm256_scaled = np.array([[row[0]] for row in data], dtype=np.float32)
+                    mm256_scaled = np.array([[row[1]] for row in data], dtype=np.float32)
                     window_ch4_real = (
                         _y_scaler.inverse_transform(mm256_scaled)
                         .flatten()

@@ -28,11 +28,19 @@ pip install --upgrade pip
 # Core packages (no torch yet — installed separately below)
 pip install \
     paho-mqtt==1.6.1 \
-    numpy \
+    "numpy<2.0" \
     joblib \
-    scikit-learn \
-    onnxruntime \
+    "scikit-learn>=1.3,<1.5" \
+    "onnxruntime==1.16.3" \
     psutil
+
+# ── jetson-stats (jtop) — GPU / power rail monitoring ─────────────────────────
+# Must be installed system-wide first so the jtop daemon is registered.
+# Then install the Python package into the venv so hw_monitor.py can import it.
+echo ""
+echo "Installing jetson-stats (jtop) — requires sudo for system daemon..."
+sudo pip3 install jetson-stats
+pip install jetson-stats
 
 # ── PyTorch (NVIDIA JetPack wheel — CUDA-enabled) ──────────────────────────
 # Download the correct wheel for your JetPack version from:

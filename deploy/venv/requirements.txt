@@ -3,12 +3,17 @@
 #
 #   Raspberry Pi : bash venv/setup_pi.sh
 #   Jetson Nano  : bash venv/setup_jetson.sh
+#
+# Version constraints:
+#   numpy<2.0          — Jetson numpy 1.x ABI compatibility
+#   scikit-learn<1.5   — Python 3.8 on Jetson cannot use scikit-learn>=1.5
+#   onnxruntime==1.16.3 — last version with Python 3.8 aarch64 wheels
 
 paho-mqtt==1.6.1
-numpy
+numpy<2.0
 joblib
-scikit-learn
-onnxruntime
+scikit-learn>=1.3,<1.5
+onnxruntime==1.16.3
 psutil
 
 # PyTorch:
@@ -17,3 +22,8 @@ psutil
 
 # TensorRT (Jetson only):
 #   Pre-installed system-wide with JetPack — NOT installed via pip.
+
+# jetson-stats (Jetson only — provides jtop for GPU/power monitoring):
+#   Requires system-wide install first: sudo pip3 install jetson-stats
+#   Then: pip install jetson-stats  (inside venv)
+#   See setup_jetson.sh for the correct install sequence.
